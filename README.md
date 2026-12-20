@@ -2,9 +2,9 @@
 
 [Installation, Sicherheit und Kompatibilität / Setup, security and compatibility](docs/CONTROLPanel.md)
 
-Dieser Fork enthält den separaten Betriebsmodus `NODE64_MODE=controlpanel`. Für das Panel gelten `Dockerfile.controlpanel` und `compose.yaml`. Der folgende Schnellstart beschreibt den ursprünglichen Node-Betrieb.
+Dieser Fork enthält den separaten Betriebsmodus `NODE64_MODE=controlpanel`. Die `compose.yaml` lädt das fertige Image von GHCR. Der folgende Schnellstart beschreibt den ursprünglichen Node-Betrieb.
 
-Use the dedicated Compose file and Dockerfile above for management only. The original quick start below runs a regular node.
+Use the dedicated Compose file with the published GHCR image for management only. The original quick start below runs a regular node.
 
 # Node64
 

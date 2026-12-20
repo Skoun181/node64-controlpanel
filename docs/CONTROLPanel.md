@@ -18,7 +18,9 @@ Serverseitig gerenderte Seiten lesen die Datenbank der Node. Deshalb wird der ge
 
 ## Installation
 
-1. Checkout unter /docker/stack/node64-controlpanel ablegen. Compose verwendet den Checkout als Build-Kontext. Eine eigene, vertrauenswürdige DNS-Zone für das Panel verwenden. panel.home.lab und *.panel.home.lab müssen auf denselben HTTPS-Eingang zeigen. Das Zertifikat braucht beide Namen. Keine anderen Anwendungen unter dieser Zone betreiben.
+Bei privaten Paketen zuerst mit Leseberechtigung anmelden (docker login ghcr.io). / Sign in with package read access first if the package is private.
+
+1. compose.yaml und .env.example unter /docker/stack/node64-controlpanel ablegen. Compose lädt das fertige GHCR-Image. Eine eigene, vertrauenswürdige DNS-Zone für das Panel verwenden. panel.home.lab und *.panel.home.lab müssen auf denselben HTTPS-Eingang zeigen. Das Zertifikat braucht beide Namen. Keine anderen Anwendungen unter dieser Zone betreiben.
 2. Datenverzeichnis für UID 65532 anlegen und einen **neuen** Schlüssel nur bei der Erstinstallation erzeugen. Das Skript überschreibt keinen vorhandenen Schlüssel. Zertifikatskette und privaten TLS-Schlüssel als fullchain.pem und tls.key im selben Secret-Verzeichnis bereitstellen. Alle drei Dateien müssen im Container für UID 65532 lesbar sein. Bei Compose mit Bind-Mounts die Hostrechte prüfen.
 3. .env.example nach .env kopieren. PANEL_HOST ist der externe Host mit Port, ohne Schema, ohne :443 am Standardport. PANEL_BIND zunächst auf Loopback lassen. Beim Betrieb hinter einem Proxy Host, Origin und Upgrade erhalten, per HTTPS zum Container verbinden. Vor Freigabe den ersten Admin über /setup anlegen. Nur aus dem Verwaltungsnetz erreichbar machen.
 
@@ -32,11 +34,12 @@ install -d -m 0700 "$secrets"
 cp -n .env.example .env
 # .env und TLS-Dateien vorbereiten / prepare .env and TLS files
 docker compose config -q
-docker compose up -d --build
+docker compose pull
+docker compose up -d
 docker compose ps
 ```
 
-**English.** Place the checkout under /docker/stack/node64-controlpanel. Use a dedicated DNS zone with the base and wildcard names pointing to the same TLS listener. Provide a trusted certificate covering both names. The commands above create a separate 32-byte binary master key on first install. Provide fullchain.pem and tls.key alongside it. Make all three secrets readable by UID 65532. Set PANEL_HOST to the visible authority including any nonstandard port. Keep loopback binding until the first administrator has completed /setup. Preserve Host, Origin and Upgrade through a TLS reverse proxy. Restrict access to your management network.
+**English.** Place compose.yaml and .env.example under /docker/stack/node64-controlpanel. Use a dedicated DNS zone with the base and wildcard names pointing to the same TLS listener. Provide a trusted certificate covering both names. The commands above create a separate 32-byte binary master key on first install. Provide fullchain.pem and tls.key alongside it. Make all three secrets readable by UID 65532. Set PANEL_HOST to the visible authority including any nonstandard port. Keep loopback binding until the first administrator has completed /setup. Preserve Host, Origin and Upgrade through a TLS reverse proxy. Restrict access to your management network.
 
 ## Bedienung / Operation
 
@@ -51,4 +54,4 @@ docker compose ps
 
 - Keine automatische Umschreibung von fremden OAuth-Rückrufen, WebAuthn-RP-IDs, absoluten Links in Nutzdaten oder Cluster-Links. Die Anmeldemethoden der Ziel-Node können feste externe Namen voraussetzen. Das Panel ist kein Proxy für DNS, UDP oder VPN. HTML wird für die Einfügung des Switchers bis 32 MiB gepuffert. Downloads mit Content-Disposition und Live-Daten werden separat durchgereicht.
 - External callbacks, WebAuthn relying parties, absolute links embedded in content and cluster navigation may require the original origin. HTML insertion assumes the upstream frame and a maximum 32 MiB page. Downloads and live responses stream separately. The panel only proxies web management.
-- Upstream merges should check cmd/node64/main.go, internal/web/server.go, view.go, settings_tabs.html, environment/remote.go and the frame marker in panel_proxy.go. Standard Dockerfile and regular node startup are retained. The control panel workflow creates a local OCI artifact without registry publication.
+- Upstream merges should check cmd/node64/main.go, internal/web/server.go, view.go, settings_tabs.html, environment/remote.go and the frame marker in panel_proxy.go. Standard Dockerfile and regular node startup are retained. Pushes to main produce OCI artifacts. Release tags controlpanel-vX.Y.Z publish the version and latest to GHCR after verification.

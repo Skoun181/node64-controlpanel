@@ -1,9 +1,6 @@
 services:
   controlpanel:
-    image: ghcr.io/skoun181/node64-controlpanel:${PANEL_TAG:-local}
-    build:
-      context: .
-      dockerfile: Dockerfile.controlpanel
+    image: ghcr.io/skoun181/node64-controlpanel:${PANEL_TAG:-1.0.0}
     restart: unless-stopped
     user: "65532:65532"
     read_only: true
@@ -13,7 +10,7 @@ services:
       - /tmp:mode=1777,nosuid,nodev,noexec
     environment:
       NODE64_MODE: controlpanel
-      PANEL_HOST: ${PANEL_HOST:?Set PANEL_HOST including external port}
+      PANEL_HOST: ${PANEL_HOST:-panel.home.lab:8443}
       PANEL_KEY_FILE: /run/secrets/master
       NODE64_TLS_CERT: /run/secrets/certificate
       NODE64_TLS_KEY: /run/secrets/private
