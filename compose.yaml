@@ -1,0 +1,36 @@
+services:
+  controlpanel:
+    image: ghcr.io/skoun181/node64-controlpanel:${PANEL_TAG:-local}
+    build:
+      context: .
+      dockerfile: Dockerfile.controlpanel
+    restart: unless-stopped
+    user: "65532:65532"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs:
+      - /tmp:mode=1777,nosuid,nodev,noexec
+    environment:
+      NODE64_MODE: controlpanel
+      PANEL_HOST: ${PANEL_HOST:?Set PANEL_HOST including external port}
+      PANEL_KEY_FILE: /run/secrets/master
+      NODE64_TLS_CERT: /run/secrets/certificate
+      NODE64_TLS_KEY: /run/secrets/private
+    ports:
+      - "${PANEL_BIND:-127.0.0.1}:${PANEL_PORT:-8443}:8443"
+    volumes:
+      - /docker/node64-controlpanel/data:/data
+    secrets: [master, certificate, private]
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+secrets:
+  master:
+    file: /docker/node64-controlpanel/config/secrets/master.key
+  certificate:
+    file: /docker/node64-controlpanel/config/secrets/fullchain.pem
+  private:
+    file: /docker/node64-controlpanel/config/secrets/tls.key

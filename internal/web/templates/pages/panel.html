@@ -1,0 +1,57 @@
+{{define "content"}}
+{{$d := .Data}}
+<h1 class="h4 mb-3"><i class="bi bi-gear-fill text-secondary me-1"></i> {{.T "settings.title"}}</h1>
+{{template "settings_tabs" .}}
+{{if not .Admin}}<div class="alert alert-info">{{.T "panel.restricted"}}</div>{{else}}
+<div class="row g-3 align-items-start">
+<div class="col-lg-7 d-flex flex-column gap-3">
+{{range $d.Nodes}}
+<div class="card">
+ <div class="card-header d-flex align-items-center gap-2">
+ <i class="bi bi-circle-fill text-{{.Color}}"></i>
+ {{if .Disabled}}{{.Name}} · {{$.T "panel.disabled"}}{{else}}<a href="/open/{{.ID}}">{{.Name}}</a>{{end}}
+ {{if eq .ID $d.Default}}<span class="badge text-bg-secondary">{{$.T "panel.default"}}</span>{{end}}
+ {{if eq .ID $d.Last}}<i class="bi bi-check2"></i>{{end}}
+ </div>
+ <div class="card-body">
+ {{template "panel_status" (dict "N" . "V" $)}}
+ <form method="post" class="d-flex flex-wrap gap-2 mt-3">
+ <input type="hidden" name="_csrf" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="rev" value="{{.Rev}}">
+ <a class="btn btn-sm btn-outline-secondary" href="?id={{.ID}}#edit">{{$.T "panel.edit"}}</a>
+ {{if not .Disabled}}<button name="action" value="check" class="btn btn-sm btn-outline-primary">{{$.T "panel.test"}}</button>
+ <button name="action" value="default" class="btn btn-sm btn-outline-secondary">{{$.T "panel.default"}}</button>{{end}}
+ <button name="action" value="toggle" class="btn btn-sm btn-outline-secondary">{{if .Disabled}}{{$.T "panel.enable"}}{{else}}{{$.T "panel.disable"}}{{end}}</button>
+ <button name="action" value="delete" data-panel-confirm="{{$.T "panel.confirm"}} {{.Name}}" class="btn btn-sm btn-outline-danger">{{$.T "panel.remove"}}</button>
+ </form></div>
+</div>{{end}}
+</div>
+{{with $d.Edit}}
+<div class="col-lg-5"><div class="card" id="edit">
+ <div class="card-header"><i class="bi bi-hdd-stack text-primary"></i> {{if .ID}}{{$.T "panel.edit"}} · {{.Name}}{{else}}{{$.T "panel.add"}}{{end}}</div>
+ <form method="post" action="/settings/environments" class="card-body d-flex flex-column gap-2" data-panel-dirty="{{$.T "panel.dirty"}}">
+ {{if .State}}{{template "panel_status" (dict "N" . "V" $)}}{{end}}
+ <input type="hidden" name="_csrf" value="{{$.CSRF}}"><input type="hidden" name="rev" value="{{.Rev}}"><input type="hidden" name="id" value="{{.ID}}">
+ <label>{{$.T "panel.name"}}<input class="form-control" name="name" required maxlength="80" value="{{.Name}}"></label>
+ <label>{{$.T "panel.description"}}<input class="form-control" name="description" value="{{.Description}}"></label>
+ <label>Node64 URL<input class="form-control" type="url" required name="url" value="{{.URL}}" placeholder="https://node.example.org" {{if .ID}}readonly{{end}}></label>
+ <label>{{$.T "panel.key"}}<input class="form-control" type="password" autocomplete="new-password" name="key"></label>
+ <label>{{$.T "panel.access"}}<input class="form-control" type="password" autocomplete="new-password" name="access"></label>
+ {{if .ID}}<div class="form-text">{{$.T "panel.retain"}}</div><label><input class="form-check-input" type="checkbox" name="clear"> {{$.T "panel.clear"}}</label>{{end}}
+ <label>CA (PEM)<textarea class="form-control" name="ca">{{.CA}}</textarea></label>
+ <label>{{$.T "panel.timeout"}}<input class="form-control" name="timeout" type="number" min="1" max="120" required value="{{.Timeout}}"></label>
+ <label><input type="checkbox" class="form-check-input" name="insecure" {{if .Insecure}}checked{{end}}> {{$.T "panel.insecure"}}</label>
+ <label><input type="checkbox" class="form-check-input" name="default" {{if and .ID (eq .ID $d.Default)}}checked{{end}}> {{$.T "panel.default"}}</label>
+ <div class="d-flex flex-wrap gap-2">
+ <button class="btn btn-outline-secondary" name="action" value="test">{{$.T "panel.test"}}</button>
+ <button class="btn btn-primary" name="action" value="save">{{$.T "panel.save"}}</button>
+ {{if .ID}}<a href="/settings/environments" class="btn btn-link">{{$.T "panel.add"}}</a>{{end}}</div>
+ </form></div></div>{{end}}</div>{{end}}{{end}}
+{{define "panel_status"}}{{$v := .V}}{{with .N}}
+<div class="small text-body-secondary text-break">{{.URL}} · {{.Description}}</div>
+<div>{{.Remote}} {{.Version}} · {{$v.T "panel.last"}} {{if .Last}}{{.Last}}{{else}}—{{end}}</div>
+{{if .Problem}}<div class="text-{{.Color}}">{{$v.T .Problem}}</div>{{else if .State}}<span class="text-success">{{$v.T "panel.online"}}</span>{{end}}
+{{if and .LastError (ne .LastError .Problem)}}<div class="small text-body-secondary">{{.FailedAt}} · {{$v.T .LastError}}</div>{{end}}
+{{if .Modules}}<div class="small mt-2">{{$v.T "panel.modules"}}</div>{{range .Modules}}
+<span class="badge {{if .Enabled}}text-bg-success{{else}}text-bg-secondary{{end}}">{{.Name}} {{.Version}} {{if .Available}}✓{{else}}–{{end}} / {{if .Enabled}}✓{{else}}–{{end}}</span>
+{{end}}{{end}}{{end}}{{end}}
+{{define "scripts"}}<script src="/static/js/panel.js"></script>{{end}}

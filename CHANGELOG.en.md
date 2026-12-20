@@ -4,6 +4,8 @@ Short summary of what changes per version. Details per module are in the node un
 
 ## Unreleased
 
+- Control Panel 1.0.0 – Manage independent Node64 environments from one login.
+
 ## 1.7.30 – 2026-12-17
 
 - VPN64: new choice for *May reach*: *VPN network and internet (no home network)* – this node, other VPN devices and the internet via home, the home network stays blocked (#342).

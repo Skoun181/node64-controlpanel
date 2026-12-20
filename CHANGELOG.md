@@ -4,6 +4,8 @@ Kurz, was sich je Version ändert. Einzelheiten je Modul stehen in der Node unte
 
 ## Unveröffentlicht
 
+- Control Panel 1.0.0 – Unabhängige Node64-Environments zentral verwalten.
+
 ## 1.7.30 – 2026-12-17
 
 - VPN64: Neue Auswahl bei *Darf erreichen*: *VPN-Netz und Internet (ohne Heimnetz)* – diese Node, andere VPN-Geräte und Internet über Zuhause, das Heimnetz bleibt gesperrt (#342).

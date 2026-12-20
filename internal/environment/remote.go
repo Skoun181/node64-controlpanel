@@ -346,3 +346,13 @@ func SameHost(a, b string) bool {
 	pb, err2 := url.Parse(b)
 	return err1 == nil && err2 == nil && pa.Host != "" && strings.EqualFold(pa.Host, pb.Host)
 }
+
+// TicketForAccess verwendet einen separat verschluesselten, benutzergebundenen E2-Zugang.
+func (s *Service) TicketForAccess(ctx context.Context, address, key, owner, user, role, back string) (string, error) {
+	k, err := ParseAccessKey(key)
+	if err != nil || !strings.HasPrefix(address, "https://") || s.d.Box == nil {
+		return "", ErrInvalidKey
+	}
+	n := &AddedNode{URL: address, OwnerUID: owner, HasKey: true, NodeID: k.NodeID, nodePub: k.PubKey, sealed: s.d.Box.Encrypt(base64.RawURLEncoding.EncodeToString(k.Secret))}
+	return s.RequestRemoteTicket(ctx, n, user, role, back)
+}

@@ -1,0 +1,36 @@
+name: Control Panel
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+  pull_request:
+    paths:
+      - 'internal/**'
+      - 'cmd/node64/**'
+      - 'Dockerfile.controlpanel'
+      - 'go.*'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.5'
+      - run: go test ./...
+      - run: node --check internal/web/static/js/panel.js
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile.controlpanel
+          platforms: linux/amd64,linux/arm64
+          tags: ghcr.io/skoun181/node64-controlpanel:ci
+          push: false
+          outputs: type=oci,dest=/tmp/controlpanel.tar
+      - uses: actions/upload-artifact@v4
+        with:
+          name: controlpanel-oci
+          path: /tmp/controlpanel.tar

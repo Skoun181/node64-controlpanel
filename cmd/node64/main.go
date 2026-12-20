@@ -152,7 +152,10 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	privdrop.Drop(cfg.DataDir)                                           // als root gestartet (user: "0:0"): Datenordner uebergeben, als 65532 neu starten
+	privdrop.Drop(cfg.DataDir) // als root gestartet (user: "0:0"): Datenordner uebergeben, als 65532 neu starten
+	if os.Getenv("NODE64_MODE") == "controlpanel" {
+		return runPanel(cfg)
+	}
 	selfupdate.Launch(cfg.DataDir, Version)                              // neuere geprueft abgelegte Version starten (exec), sonst weiter
 	if mode := strings.TrimSpace(os.Getenv("NODE64_MODE")); mode != "" { // z. B. honeypot: ohne Oberflaeche (honeypot_mode.go)
 		return runMode(cfg, mode)

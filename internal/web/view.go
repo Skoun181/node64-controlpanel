@@ -388,7 +388,28 @@ func (s *Server) nav(r *http.Request) []NavItem {
 		NavItem{Key: "nav.logs", Path: "/logs", Icon: "bi-terminal", Available: true, Enabled: true},
 		NavItem{Key: "nav.api", Path: "/api/docs", Icon: "bi-code-slash", Available: true, Enabled: true},
 	)
-	items[system].Head = "nav.group_system"
+	if s.PanelHost != "" {
+		filtered := items[:0]
+		for _, it := range items {
+			switch it.Path {
+			case "/settings":
+				if it.Sub {
+					it.Path = panelPath
+					it.Key = "panel.title"
+					it.Icon = "bi-hdd-stack"
+				} else {
+					it.Head = "nav.group_system"
+				}
+			case "/", accountPath, userAdminPath, "/audit":
+			default:
+				continue
+			}
+			filtered = append(filtered, it)
+		}
+		items = filtered
+	} else {
+		items[system].Head = "nav.group_system"
+	}
 	best := -1 // nur der genaueste Treffer ist aktiv (Statusseiten unter /healthchecks/...); gleich lang: der Unterpunkt
 	for i := range items {
 		p := items[i].Path
@@ -498,3 +519,5 @@ func validTimezone(tz string) bool {
 	_, err := time.LoadLocation(tz)
 	return err == nil
 }
+
+func (v *View) IsPanel() bool { return v.s != nil && v.s.PanelHost != "" }

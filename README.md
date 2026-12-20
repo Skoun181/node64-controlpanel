@@ -1,3 +1,11 @@
+# Node64 Control Panel
+
+[Installation, Sicherheit und Kompatibilität / Setup, security and compatibility](docs/CONTROLPanel.md)
+
+Dieser Fork enthält den separaten Betriebsmodus `NODE64_MODE=controlpanel`. Für das Panel gelten `Dockerfile.controlpanel` und `compose.yaml`. Der folgende Schnellstart beschreibt den ursprünglichen Node-Betrieb.
+
+Use the dedicated Compose file and Dockerfile above for management only. The original quick start below runs a regular node.
+
 # Node64
 
 Ein leichtgewichtiger Docker-Container für das Heimnetz: Healthchecks (als Uptime-Kuma-Alternative), DynDNS-Updater für ipv64, DNS64 als lokaler DNS-Resolver mit Blocklisten, Reverse-Proxy PROXY64 und CDN64 über die ipv64-Server, standalone oder verknüpft mit einem [ipv64.net](https://ipv64.net)-Account.

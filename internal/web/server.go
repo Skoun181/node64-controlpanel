@@ -45,6 +45,7 @@ import (
 
 // Deps sind die Abhaengigkeiten der Oberflaeche.
 type Deps struct {
+	PanelHost  string
 	Cfg        *config.Config
 	Store      *store.Store
 	Log        *logging.Logger
@@ -229,6 +230,10 @@ func (s *Server) routes() {
 	s.authRoutes()
 	s.userAdminRoutes() // Einstellungen › Benutzerverwaltung (useradmin.go)
 	s.ldapRoutes()      // AD/LDAP und SSO-Anlage ueber Gruppen (auth_ldap.go)
+	if s.PanelHost != "" {
+		s.panelRoutes()
+		return
+	}
 	s.backupRoutes()
 	s.apiRoutes()
 	s.apiLinkRoutes()
