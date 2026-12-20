@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"net/http"
 	"os"
@@ -50,14 +51,14 @@ func runPanel(cfg *config.Config) error {
 		return err
 	}
 	host := strings.ToLower(os.Getenv("PANEL_HOST"))
-	if host == "" || strings.ContainsAny(host, " /?#@\\") {
+	if strings.ContainsAny(host, " /?#@\\") {
 		return errors.New("invalid PANEL_HOST")
 	}
 	bundle, err := i18n.Load()
 	if err != nil {
 		return err
 	}
-	s, err := web.New(web.Deps{PanelHost: host, Cfg: cfg, Store: st, Box: box, Log: logger, I18n: bundle, Modules: module.NewRegistry(st, logger.Slog()), Sync: nodesync.NoOp{}, Version: "1.0.0", StartedAt: time.Now()})
+	s, err := web.New(web.Deps{PanelDirect: host == "", PanelHost: host, Cfg: cfg, Store: st, Box: box, Log: logger, I18n: bundle, Modules: module.NewRegistry(st, logger.Slog()), Sync: nodesync.NoOp{}, Version: "1.1.0", StartedAt: time.Now()})
 	if err != nil {
 		return err
 	}
@@ -66,5 +67,15 @@ func runPanel(cfg *config.Config) error {
 		return err
 	}
 	srv := http.Server{Addr: cfg.BindAddr + ":8443", Handler: h, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 90 * time.Second}
-	return srv.ListenAndServeTLS(cfg.TLSCertFile, cfg.TLSKeyFile)
+	addr := os.Getenv("PANEL_IP")
+	if addr == "" {
+		addr = "127.0.0.1"
+	}
+	pair, err := web.PanelCertificate(cfg, addr)
+	if err != nil {
+		return err
+	}
+	srv.TLSConfig = &tls.Config{MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{pair}}
+	logger.Slog().Info("Control Panel HTTPS", "listen", srv.Addr, "version", s.Version)
+	return srv.ListenAndServeTLS("", "")
 }

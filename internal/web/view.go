@@ -388,7 +388,7 @@ func (s *Server) nav(r *http.Request) []NavItem {
 		NavItem{Key: "nav.logs", Path: "/logs", Icon: "bi-terminal", Available: true, Enabled: true},
 		NavItem{Key: "nav.api", Path: "/api/docs", Icon: "bi-code-slash", Available: true, Enabled: true},
 	)
-	if s.PanelHost != "" {
+	if s.PanelDirect || s.PanelHost != "" {
 		filtered := items[:0]
 		for _, it := range items {
 			switch it.Path {
@@ -520,4 +520,4 @@ func validTimezone(tz string) bool {
 	return err == nil
 }
 
-func (v *View) IsPanel() bool { return v.s != nil && v.s.PanelHost != "" }
+func (v *View) IsPanel() bool { return v.s != nil && (v.s.PanelDirect || v.s.PanelHost != "") }

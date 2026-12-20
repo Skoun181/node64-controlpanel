@@ -4,6 +4,8 @@ Kurz, was sich je Version ändert. Einzelheiten je Modul stehen in der Node unte
 
 ## Unveröffentlicht
 
+- Control Panel 1.1.0 – Direkter HTTPS-Zugriff über IP und Port mit automatischem IP-Zertifikat und getrennten Umgebungspfaden.
+
 - Control Panel 1.0.0 – Unabhängige Node64-Environments zentral verwalten.
 
 ## 1.7.30 – 2026-12-17

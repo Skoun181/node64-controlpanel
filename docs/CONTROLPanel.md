@@ -1,4 +1,4 @@
-# Node64 Control Panel 1.0.0
+# Node64 Control Panel 1.1.0
 
 ## Architektur und Kompatibilität / Architecture and compatibility
 
@@ -13,33 +13,20 @@
 | Single sign-on | Native E2 bound ticket and /environment/enter | Owner only, HTTPS, direct peer endpoint, remote confirmation and MFA |
 | Live | HTTP streaming and protocol upgrade | No direct network services or hub tunnels through the panel |
 
-Serverseitig gerenderte Seiten lesen die Datenbank der Node. Deshalb wird der gesamte Webverkehr pro Sitzung und Environment auf einer eigenen Origin vermittelt. Die lokale Auswahl dient nur der Navigation. Kein API-Key ersetzt die Sitzung bei Formularen oder Schreibzugriffen. Die ursprüngliche Cluster-Funktion öffnet externe Seiten und bleibt davon unabhängig.
+Serverseitig gerenderte Seiten lesen die Datenbank der Node. Deshalb wird der gesamte Webverkehr pro Sitzung und Environment auf einem eigenen, sitzungsgebundenen Pfad vermittelt. Die lokale Auswahl dient nur der Navigation. Kein API-Key ersetzt die Sitzung bei Formularen oder Schreibzugriffen. Die ursprüngliche Cluster-Funktion öffnet externe Seiten und bleibt davon unabhängig.
 
 
-## Installation
+## Installation und Upgrade / Installation and upgrade
 
-Bei privaten Paketen zuerst mit Leseberechtigung anmelden (docker login ghcr.io). / Sign in with package read access first if the package is private.
+1. compose.yaml in Dockhand als Stack auf LAB-CT01 übernehmen. Alte Variablen PANEL_HOST, PANEL_TAG und TLS-Pfade entfernen. Der Standard ist 192.168.0.64 auf Port 9999. Für andere Hosts PANEL_BIND auf die LAN-IP des Docker-Hosts und PANEL_PORT auf den externen Port setzen. Das Panel hört intern auf HTTPS 8443. Zugriff nur im Verwaltungsnetz erlauben.
+2. Bestehende Ordner /docker/node64-controlpanel/data und /docker/node64-controlpanel/config/secrets sichern und beibehalten. Der Netzwerkzugriff des einmaligen Alpine-Dienstes prepare ist deaktiviert. Er setzt Rechte und erzeugt nur bei leerem Datenordner und fehlendem master.key einen neuen 32-Byte-Schlüssel. Exit 0 ist normal. Ein fehlender Schlüssel bei bestehenden Daten führt zum Abbruch. Den Originalschlüssel wiederherstellen.
+3. Stack neu bereitstellen oder im Ordner der YAML docker compose pull und danach docker compose up -d ausführen. https://192.168.0.64:9999/ aufrufen. Bei einer Neuinstallation sofort den ersten Administrator einrichten. Für den Wechsel von Version 1.0.0 neu anmelden und alte Tabs schließen.
+4. IP-Zertifikat und privater Schlüssel bleiben unter /data/tls/panel-<IP>.crt und .key erhalten. Das alte DNS-Zertifikat wird im Direktbetrieb ignoriert. Bei selbstsigniertem TLS die Identität über einen unabhängigen Kanal prüfen. Für warnungsfreien Zugriff ein auf den Clients vertrauenswürdiges Zertifikat mit der IP als SAN über NODE64_TLS_CERT und NODE64_TLS_KEY bereitstellen.
+5. Optional einen externen Reverse Proxy mit HTTPS zum Panel und unverändertem Host einschließlich externem Port, Origin und Upgrade betreiben. Alle Pfade einschließlich /_node/ weiterleiten. Keine Domain im Panel eintragen. Das optionale PANEL_HOST aktiviert weiterhin den früheren Subdomain-Modus mit Wildcard-DNS und passendem eigenen Zertifikat.
 
-1. compose.yaml und .env.example unter /docker/stack/node64-controlpanel ablegen. Compose lädt das fertige GHCR-Image. Eine eigene, vertrauenswürdige DNS-Zone für das Panel verwenden. panel.home.lab und *.panel.home.lab müssen auf denselben HTTPS-Eingang zeigen. Das Zertifikat braucht beide Namen. Keine anderen Anwendungen unter dieser Zone betreiben.
-2. Datenverzeichnis für UID 65532 anlegen und einen **neuen** Schlüssel nur bei der Erstinstallation erzeugen. Das Skript überschreibt keinen vorhandenen Schlüssel. Zertifikatskette und privaten TLS-Schlüssel als fullchain.pem und tls.key im selben Secret-Verzeichnis bereitstellen. Alle drei Dateien müssen im Container für UID 65532 lesbar sein. Bei Compose mit Bind-Mounts die Hostrechte prüfen.
-3. .env.example nach .env kopieren. PANEL_HOST ist der externe Host mit Port, ohne Schema, ohne :443 am Standardport. PANEL_BIND zunächst auf Loopback lassen. Beim Betrieb hinter einem Proxy Host, Origin und Upgrade erhalten, per HTTPS zum Container verbinden. Vor Freigabe den ersten Admin über /setup anlegen. Nur aus dem Verwaltungsnetz erreichbar machen.
+Use the supplied Compose stack directly. Keep both host directories, back up data and master.key before updating, and remove old PANEL_HOST and TLS overrides. The offline prepare container sets permissions and exits successfully. A new master key is generated only for empty installations. On other machines set PANEL_BIND to the LAN IP and PANEL_PORT to the public port. Sign in again after upgrading. The panel persists a self-signed IP certificate. For browser trust, supply a locally trusted certificate with the IP SAN. An optional independent HTTPS reverse proxy should preserve Host including port, Origin, Upgrade and all paths. PANEL_HOST selects legacy wildcard mode only.
 
-```sh
-cd /docker/stack/node64-controlpanel
-install -d -o 65532 -g 65532 -m 0700 /docker/node64-controlpanel/data
-secrets=/docker/node64-controlpanel/config/secrets
-install -d -m 0700 "$secrets"
-(umask 077; set -C; openssl rand 32 > "$secrets/master.key") &&
-  chown 65532:65532 "$secrets/master.key"
-cp -n .env.example .env
-# .env und TLS-Dateien vorbereiten / prepare .env and TLS files
-docker compose config -q
-docker compose pull
-docker compose up -d
-docker compose ps
-```
-
-**English.** Place compose.yaml and .env.example under /docker/stack/node64-controlpanel. Use a dedicated DNS zone with the base and wildcard names pointing to the same TLS listener. Provide a trusted certificate covering both names. The commands above create a separate 32-byte binary master key on first install. Provide fullchain.pem and tls.key alongside it. Make all three secrets readable by UID 65532. Set PANEL_HOST to the visible authority including any nonstandard port. Keep loopback binding until the first administrator has completed /setup. Preserve Host, Origin and Upgrade through a TLS reverse proxy. Restrict access to your management network.
+**Vertrauensgrenze / Trust boundary.** Im Direktmodus teilen alle verwalteten Weboberflächen den Browser-Ursprung. Nur vollständig vertrauenswürdige Nodes einbinden. Pfadbindung, Cookie-Namen und serverseitige Sitzungsprüfungen trennen Anfragen, bieten aber keine Browser-Isolation gegen bösartige Skripte einer Node. Für separate Origins den bisherigen Subdomain-Modus verwenden. Direct mode shares a browser origin. Only register fully trusted nodes. Paths and cookie namespaces protect against accidental mixing, not hostile scripts on a managed node.
 
 ## Bedienung / Operation
 
@@ -54,4 +41,4 @@ docker compose ps
 
 - Keine automatische Umschreibung von fremden OAuth-Rückrufen, WebAuthn-RP-IDs, absoluten Links in Nutzdaten oder Cluster-Links. Die Anmeldemethoden der Ziel-Node können feste externe Namen voraussetzen. Das Panel ist kein Proxy für DNS, UDP oder VPN. HTML wird für die Einfügung des Switchers bis 32 MiB gepuffert. Downloads mit Content-Disposition und Live-Daten werden separat durchgereicht.
 - External callbacks, WebAuthn relying parties, absolute links embedded in content and cluster navigation may require the original origin. HTML insertion assumes the upstream frame and a maximum 32 MiB page. Downloads and live responses stream separately. The panel only proxies web management.
-- Upstream merges should check cmd/node64/main.go, internal/web/server.go, view.go, settings_tabs.html, environment/remote.go and the frame marker in panel_proxy.go. Standard Dockerfile and regular node startup are retained. Pushes to main produce OCI artifacts. Release tags controlpanel-vX.Y.Z publish the version and latest to GHCR after verification.
+- Upstream merges should check cmd/node64/main.go, internal/web/server.go, view.go, settings_tabs.html, environment/remote.go panel_scope.go, panel-scope.js and the frame marker in panel_proxy.go. Standard Dockerfile and regular node startup are retained. Pushes to main produce OCI artifacts. Release tags controlpanel-vX.Y.Z publish the version and latest to GHCR after verification.

@@ -1,6 +1,45 @@
+# Node64 Control Panel 1.1.0 · LAB-CT01
 services:
+  prepare:
+    image: alpine:3.23
+    network_mode: none
+    restart: "no"
+    read_only: true
+    security_opt: ["no-new-privileges:true"]
+    volumes:
+      - /docker/node64-controlpanel/data:/data
+      - /docker/node64-controlpanel/config/secrets:/keys
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        umask 077
+        cd /keys
+        if [ -L master.key ]; then exit 1; fi
+        if [ ! -e master.key ]; then
+          if [ -n "$$(ls -A /data)" ]; then
+            echo "Daten vorhanden. Originalschlüssel wiederherstellen. / Existing data. Restore original master.key." >&2
+            exit 1
+          fi
+          (set -C; head -c 32 /dev/urandom > master.key)
+        fi
+        test -f master.key && test "$$(wc -c < master.key)" -eq 32 || { echo "Invalid master.key / Ungültiger master.key"; exit 1; }
+        chown 65532:65532 /data
+        chmod 700 /data
+        chown 0:65532 /keys master.key
+        chmod 750 /keys
+        chmod 440 master.key
+        echo "Vorbereitung abgeschlossen / Preparation complete"
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
   controlpanel:
-    image: ghcr.io/skoun181/node64-controlpanel:${PANEL_TAG:-1.0.0}
+    image: ghcr.io/skoun181/node64-controlpanel:1.1.0
+    depends_on:
+      prepare:
+        condition: service_completed_successfully
     restart: unless-stopped
     user: "65532:65532"
     read_only: true
@@ -10,24 +49,15 @@ services:
       - /tmp:mode=1777,nosuid,nodev,noexec
     environment:
       NODE64_MODE: controlpanel
-      PANEL_HOST: ${PANEL_HOST:-panel.home.lab:8443}
-      PANEL_KEY_FILE: /run/secrets/master
-      NODE64_TLS_CERT: /run/secrets/certificate
-      NODE64_TLS_KEY: /run/secrets/private
+      PANEL_IP: "${PANEL_BIND:-192.168.0.64}"
+      PANEL_KEY_FILE: /run/secrets/master.key
     ports:
-      - "${PANEL_BIND:-127.0.0.1}:${PANEL_PORT:-8443}:8443"
+      - "${PANEL_BIND:-192.168.0.64}:${PANEL_PORT:-9999}:8443"
     volumes:
       - /docker/node64-controlpanel/data:/data
-    secrets: [master, certificate, private]
+      - /docker/node64-controlpanel/config/secrets:/run/secrets:ro
     logging:
       driver: json-file
       options:
         max-size: "10m"
         max-file: "3"
-secrets:
-  master:
-    file: /docker/node64-controlpanel/config/secrets/master.key
-  certificate:
-    file: /docker/node64-controlpanel/config/secrets/fullchain.pem
-  private:
-    file: /docker/node64-controlpanel/config/secrets/tls.key

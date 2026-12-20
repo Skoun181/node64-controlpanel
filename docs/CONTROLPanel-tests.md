@@ -1,3 +1,9 @@
+# Control Panel 1.1.0 · Direktzugriff / Direct access
+
+- Go integration tests exercise both direct paths and legacy wildcard hosts with five separate HTTPS test nodes. Separate tests check the IP SAN, persistent TLS certificate and remote cookie filtering.
+- Browser checks used an isolated Edge profile with a loopback IP and separate ports. Login, two simultaneous node tabs, per-node status API, account navigation, native E2 confirmation and both dashboard layouts were exercised. Browser trust of a self-signed certificate was not tested.
+- Der lokale Prozess wurde mit PANEL_IP=192.168.0.64 zweimal auf Loopback gestartet. Zertifikat und Testdaten blieben erhalten. Auf LAB-CT01 erfolgte kein Deployment.
+
 # Control Panel 1.0.0 · Prüfbericht / Test report
 
 Basis 752b6b4 (1.7.30), Vergleich 8f93210 (1.7.24). Linux unter WSL, Go 1.27.5, CGO_ENABLED=0. Keine produktiven Nodes. Die fünf Instanzen verwenden die originale Node64-Webschicht über HTTPS auf Loopback mit getrennten temporären SQLite-Datenbanken. Im Test sind die API-Handler direkt registriert, die produktiven Listener und Scheduler bleiben aus. Die Tests prüfen Konfigurationsänderungen, keinen Netzwerkbetrieb.

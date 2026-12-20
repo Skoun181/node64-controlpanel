@@ -45,28 +45,29 @@ import (
 
 // Deps sind die Abhaengigkeiten der Oberflaeche.
 type Deps struct {
-	PanelHost  string
-	Cfg        *config.Config
-	Store      *store.Store
-	Log        *logging.Logger
-	I18n       *i18n.Bundle
-	Modules    *module.Registry
-	Notify     *notify.Store
-	Dispatcher *notify.Dispatcher
-	Sync       nodesync.Client
-	Linker     nodesync.Linker      // nil = Verknuepfung nicht verfuegbar
-	HC         *healthchecks.Module // fuer Konflikte auf der Verknuepfungsseite
-	IPv64      *ipv64api.Key        // zentraler ipv64-API-Key (nil = nicht verfuegbar)
-	Peer       *peer.Manager        // lokale Gruppe (nil = nicht verfuegbar)
-	Ports      *ports.Registry      // belegte Ports (nil = keine Uebersicht)
-	Edge       *edge.Edge           // gemeinsamer Eingang 80/443 (nil = nicht verfuegbar)
-	Certs      *certs.Manager       // Zertifikatsverwaltung (nil = nicht verfuegbar)
-	Box        *secrets.Box         // Verschluesselung von Geheimnissen (z. B. OIDC-Client-Secret)
-	Updater    *selfupdate.Updater  // Selbst-Update (nil = nicht verfuegbar)
-	Users      *usercluster.Cluster // Benutzer & Anmeldung im Cluster (nil = ohne; Wahl bei gleichnamigen Benutzern)
-	Env        *environment.Service // Environment: Cluster-Nodes oeffnen mit Anmelde-Ticket (nil = ohne; braucht Peer)
-	Version    string
-	StartedAt  time.Time
+	PanelHost   string
+	PanelDirect bool
+	Cfg         *config.Config
+	Store       *store.Store
+	Log         *logging.Logger
+	I18n        *i18n.Bundle
+	Modules     *module.Registry
+	Notify      *notify.Store
+	Dispatcher  *notify.Dispatcher
+	Sync        nodesync.Client
+	Linker      nodesync.Linker      // nil = Verknuepfung nicht verfuegbar
+	HC          *healthchecks.Module // fuer Konflikte auf der Verknuepfungsseite
+	IPv64       *ipv64api.Key        // zentraler ipv64-API-Key (nil = nicht verfuegbar)
+	Peer        *peer.Manager        // lokale Gruppe (nil = nicht verfuegbar)
+	Ports       *ports.Registry      // belegte Ports (nil = keine Uebersicht)
+	Edge        *edge.Edge           // gemeinsamer Eingang 80/443 (nil = nicht verfuegbar)
+	Certs       *certs.Manager       // Zertifikatsverwaltung (nil = nicht verfuegbar)
+	Box         *secrets.Box         // Verschluesselung von Geheimnissen (z. B. OIDC-Client-Secret)
+	Updater     *selfupdate.Updater  // Selbst-Update (nil = nicht verfuegbar)
+	Users       *usercluster.Cluster // Benutzer & Anmeldung im Cluster (nil = ohne; Wahl bei gleichnamigen Benutzern)
+	Env         *environment.Service // Environment: Cluster-Nodes oeffnen mit Anmelde-Ticket (nil = ohne; braucht Peer)
+	Version     string
+	StartedAt   time.Time
 	// Restart beendet den Node kontrolliert (Docker startet ihn neu), z. B.
 	// nach einer Wiederherstellung der Datenbank.
 	Restart func()
@@ -230,7 +231,7 @@ func (s *Server) routes() {
 	s.authRoutes()
 	s.userAdminRoutes() // Einstellungen › Benutzerverwaltung (useradmin.go)
 	s.ldapRoutes()      // AD/LDAP und SSO-Anlage ueber Gruppen (auth_ldap.go)
-	if s.PanelHost != "" {
+	if s.PanelDirect || s.PanelHost != "" {
 		s.panelRoutes()
 		return
 	}

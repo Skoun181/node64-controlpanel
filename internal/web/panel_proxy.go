@@ -44,9 +44,19 @@ func (s *Server) PanelHandler() (http.Handler, error) {
 	s.mux.Handle("GET /open/{id}", s.admin(g.open))
 	return g, nil
 }
-func (g *panelGateway) host(n panelNode, sid string) string {
+func (g *panelGateway) home(r *http.Request) string {
+	if g.PanelDirect {
+		return "https://" + r.Host
+	}
+	return "https://" + g.PanelHost
+}
+func (g *panelGateway) destination(r *http.Request, n panelNode, sid string) string {
 	sum := sha256.Sum256([]byte(sid + "." + n.Rev))
-	return n.ID + "-" + hex.EncodeToString(sum[:12]) + "." + g.PanelHost
+	slug := n.ID + "-" + hex.EncodeToString(sum[:12])
+	if g.PanelDirect {
+		return g.home(r) + "/_node/" + slug
+	}
+	return "https://" + slug + "." + g.PanelHost
 }
 func (g *panelGateway) open(w http.ResponseWriter, r *http.Request) {
 	sess := currentSession(r)
@@ -69,7 +79,7 @@ func (g *panelGateway) open(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, g.tr(r, "panel.conflict"), 409)
 		return
 	}
-	host := g.host(n, sess.ID)
+	host := g.destination(r, n, sess.ID)
 	ticket := randomToken(32)
 	g.mu.Lock()
 	for k, a := range g.pending {
@@ -82,12 +92,46 @@ func (g *panelGateway) open(w http.ResponseWriter, r *http.Request) {
 	_ = g.Store.SetSetting(r.Context(), "panel.last."+currentUser(r).UID, n.ID)
 	g.audit(r, "panel.open", n.ID, "")
 	w.Header().Set("Cache-Control", "no-store")
-	g.renderEnvOpen(w, r, envOpenData{Name: n.Name, URL: "https://" + host, Ticket: ticket})
+	if g.PanelDirect {
+		host += "/_start"
+	}
+	g.renderEnvOpen(w, r, envOpenData{Name: n.Name, URL: host, Ticket: ticket})
 }
 func (g *panelGateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	root := "https://" + g.PanelHost
+	root := g.home(r)
+	prefix := ""
+	selector := r.Host
+	if g.PanelDirect {
+		if _, err := environment.NormURL(root); err != nil {
+			http.Error(w, "Host", 400)
+			return
+		}
+		if strings.HasPrefix(r.URL.Path, "/_node/") {
+			slug, _, found := strings.Cut(strings.TrimPrefix(r.URL.Path, "/_node/"), "/")
+			if !found || len(slug) != 49 || slug[24] != '-' {
+				http.NotFound(w, r)
+				return
+			}
+			selector = slug
+			prefix = "/_node/" + slug
+			if !strings.HasPrefix(r.URL.EscapedPath(), prefix+"/") {
+				http.NotFound(w, r)
+				return
+			}
+			r = r.Clone(r.Context())
+			r.URL.Path = strings.TrimPrefix(r.URL.Path, prefix)
+			r.URL.RawPath = strings.TrimPrefix(r.URL.RawPath, prefix)
+			r.RequestURI = r.URL.RequestURI()
+		}
+	}
 	origin := r.Header.Get("Origin")
-	if r.Host == g.PanelHost || r.URL.Path == "/api/health" && (r.Host == "127.0.0.1:8443" || r.Host == "[::1]:8443") {
+	if g.PanelDirect && prefix == "" || r.Host == g.PanelHost || r.URL.Path == "/api/health" && (r.Host == "127.0.0.1:8443" || r.Host == "[::1]:8443") {
+		if g.PanelDirect && changes(r.Method) {
+			if ref, e := url.Parse(r.Referer()); e == nil && strings.HasPrefix(ref.Path, "/_node/") {
+				http.Error(w, "Origin", 403)
+				return
+			}
+		}
 		if changes(r.Method) && origin != "" && origin != root {
 			http.Error(w, "Origin", 403)
 			return
@@ -96,14 +140,37 @@ func (g *panelGateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	id, _, _ := strings.Cut(r.Host, "-")
-	if len(id) != 24 || !strings.HasSuffix(r.Host, "."+g.PanelHost) {
+	id, _, _ := strings.Cut(selector, "-")
+	if len(id) != 24 || !g.PanelDirect && !strings.HasSuffix(r.Host, "."+g.PanelHost) {
 		http.NotFound(w, r)
 		return
 	}
 	n, ok := g.panelGet(r.Context(), id)
 	entry := r.Method == "POST" && r.URL.Path == envEnterPath && origin == root
+	scope := "https://" + r.Host + prefix
 	var sid string
+	if g.PanelDirect {
+		entry = r.Method == "POST" && r.URL.Path == "/_start"+envEnterPath && origin == root
+		if entry {
+			r.URL.Path = envEnterPath
+			r.URL.RawPath = ""
+			r.RequestURI = envEnterPath
+		}
+		if c, e := cookie(r, sessionCookie); e == nil {
+			sid = c.Value
+		}
+		if sid == "" || !ok || g.destination(r, n, sid) != scope {
+			g.problem(w, r, n, 403, "panel.expired")
+			return
+		}
+		if changes(r.Method) && !entry {
+			if ref, e := url.Parse(r.Referer()); e == nil && strings.HasPrefix(ref.Path, "/_node/") && !strings.HasPrefix(ref.Path, prefix+"/") {
+				http.Error(w, "Origin", 403)
+				return
+			}
+		}
+		isolateCookies(r, selector)
+	}
 	if entry {
 		r.Body = http.MaxBytesReader(w, r.Body, 4096)
 		ticket := r.PostFormValue("ticket")
@@ -111,10 +178,12 @@ func (g *panelGateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		a := g.pending[ticket]
 		delete(g.pending, ticket)
 		g.mu.Unlock()
-		if a.host == r.Host && time.Now().Before(a.until) {
+		if a.host == scope && time.Now().Before(a.until) && (!g.PanelDirect || sid == a.sid) {
 			sid = a.sid
+		} else {
+			sid = ""
 		}
-	} else if c, e := r.Cookie(panelCookie); e == nil {
+	} else if c, e := r.Cookie(panelCookie); !g.PanelDirect && e == nil {
 		if secrets.IsEncrypted(c.Value) {
 			sid, _ = g.Box.Decrypt(c.Value)
 		}
@@ -124,7 +193,7 @@ func (g *panelGateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			sid = strings.TrimPrefix(sid, r.Host+"|")
 		}
 	}
-	if !ok || n.Disabled || sid == "" || g.host(n, sid) != r.Host {
+	if !ok || n.Disabled || sid == "" || g.destination(r, n, sid) != scope {
 		g.problem(w, r, n, 403, "panel.expired")
 		return
 	}
@@ -148,9 +217,11 @@ func (g *panelGateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if entry {
-		http.SetCookie(w, &http.Cookie{Name: panelCookie, Value: g.Box.Encrypt(r.Host + "|" + sid), Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode})
+		if !g.PanelDirect {
+			http.SetCookie(w, &http.Cookie{Name: panelCookie, Value: g.Box.Encrypt(r.Host + "|" + sid), Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode})
+		}
 		if n.Access[u.UID] == "" || hasRemoteSession(r) {
-			http.Redirect(w, r, "/", 303)
+			http.Redirect(w, r, prefix+"/", 303)
 			return
 		}
 		key, err := g.Box.Decrypt(n.Access[u.UID])
@@ -174,6 +245,12 @@ func (g *panelGateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Origin", 403)
 		return
 	}
+	if r.URL.Path == "/_scope.js" && g.PanelDirect {
+		w.Header().Set("Content-Type", "application/javascript")
+		b, _ := staticFS.ReadFile("static/js/panel-scope.js")
+		w.Write(b)
+		return
+	}
 	if r.URL.Path == "/_panel.js" {
 		w.Header().Set("Content-Type", "application/javascript")
 		b, _ := staticFS.ReadFile("static/js/panel.js")
@@ -183,15 +260,15 @@ func (g *panelGateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if changes(r.Method) {
 		_ = g.Store.Audit(ctx, store.AuditEntry{Actor: u.Username, Action: "panel." + r.Method, Target: n.ID})
 	}
-	g.forward(w, r, n, u.Lang, entry)
+	g.forward(w, r, n, u.Lang, entry, prefix)
 }
 func hasRemoteSession(r *http.Request) bool { _, err := r.Cookie(sessionCookie); return err == nil }
 func (g *panelGateway) problem(w http.ResponseWriter, r *http.Request, n panelNode, status int, msg string) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)
-	fmt.Fprintf(w, "<!doctype html><meta charset=utf-8><p>%s · %s</p><a href=\"https://%s%s\">Environments</a>", template.HTMLEscapeString(n.Name), template.HTMLEscapeString(g.tr(r, msg)), template.HTMLEscapeString(g.PanelHost), panelPath)
+	fmt.Fprintf(w, "<!doctype html><meta charset=utf-8><p>%s · %s</p><a href=\"%s%s\">Environments</a>", template.HTMLEscapeString(n.Name), template.HTMLEscapeString(g.tr(r, msg)), template.HTMLEscapeString(g.home(r)), panelPath)
 }
-func (g *panelGateway) forward(w http.ResponseWriter, r *http.Request, n panelNode, lang string, entry bool) {
+func (g *panelGateway) forward(w http.ResponseWriter, r *http.Request, n panelNode, lang string, entry bool, prefix string) {
 	target, err := url.Parse(n.URL)
 	t, e := n.transport()
 	if e != nil || err != nil {
@@ -229,18 +306,27 @@ func (g *panelGateway) forward(w http.ResponseWriter, r *http.Request, n panelNo
 		h.Del("Set-Cookie")
 		for _, c := range cookies {
 			if c.Name != panelCookie {
+				if prefix != "" {
+					c.Name = remoteCookiePrefix(strings.TrimPrefix(prefix, "/_node/")) + c.Name
+					c.Path = prefix + "/"
+				}
 				c.Domain = ""
 				c.Secure = true
 				h.Add("Set-Cookie", c.String())
 			}
 		}
+		if prefix != "" {
+			h.Del("Strict-Transport-Security")
+			h.Del("Service-Worker-Allowed")
+		}
 		h.Del("Clear-Site-Data")
 		h.Del("Alt-Svc")
 		h.Set("Cache-Control", "no-store")
 		if loc, err := res.Location(); err == nil && strings.EqualFold(loc.Host, target.Host) {
-			h.Set("Location", "https://"+r.Host+loc.RequestURI())
+			h.Set("Location", "https://"+r.Host+prefix+loc.RequestURI()+fragment(loc))
 		}
-		if !strings.HasPrefix(h.Get("Content-Type"), "text/html") || h.Get("Content-Disposition") != "" || r.Method == "HEAD" || h.Get("Content-Encoding") != "" {
+		script := prefix != "" && (r.URL.Path == "/static/js/app.js" || r.URL.Path == "/static/js/passkey.js") && strings.Contains(h.Get("Content-Type"), "javascript")
+		if (!script && !strings.HasPrefix(h.Get("Content-Type"), "text/html")) || h.Get("Content-Disposition") != "" || r.Method == "HEAD" || h.Get("Content-Encoding") != "" {
 			return nil
 		}
 		b, err := io.ReadAll(io.LimitReader(res.Body, 32<<20))
@@ -248,12 +334,23 @@ func (g *panelGateway) forward(w http.ResponseWriter, r *http.Request, n panelNo
 		if err != nil || len(b) >= 32<<20 {
 			return fmt.Errorf("html")
 		}
+		if script {
+			b = scopeScript(b, prefix)
+			res.Body = io.NopCloser(bytes.NewReader(b))
+			res.ContentLength = int64(len(b))
+			h.Del("Content-Length")
+			h.Del("ETag")
+			return nil
+		}
+		if prefix != "" {
+			b = scopePage(b, prefix)
+		}
 		var bar bytes.Buffer
 		nodes, err := g.panelNodes(r.Context())
 		if err != nil {
 			return err
 		}
-		err = panelBar.Execute(&bar, map[string]any{"Nodes": nodes, "Current": n, "Root": "https://" + g.PanelHost, "Warn": g.I18n.T(lang, "panel.dirty")})
+		err = panelBar.Execute(&bar, map[string]any{"Nodes": nodes, "Current": n, "Root": g.home(r), "Warn": g.I18n.T(lang, "panel.dirty")})
 		if err != nil {
 			return err
 		}
@@ -268,7 +365,7 @@ func (g *panelGateway) forward(w http.ResponseWriter, r *http.Request, n panelNo
 				}
 			}
 		}
-		b = bytes.Replace(b, []byte("</body>"), []byte(`<script src="/_panel.js"></script></body>`), 1)
+		b = bytes.Replace(b, []byte("</body>"), []byte(`<script src="`+prefix+`/_panel.js"></script></body>`), 1)
 		res.Body = io.NopCloser(bytes.NewReader(b))
 		res.ContentLength = int64(len(b))
 		h.Del("Content-Length")

@@ -14,6 +14,7 @@ import (
 
 	"github.com/ipv64net/node64/internal/cdn64"
 	"github.com/ipv64net/node64/internal/certs"
+	"github.com/ipv64net/node64/internal/config"
 	"github.com/ipv64net/node64/internal/dns64"
 	"github.com/ipv64net/node64/internal/dyndns"
 	"github.com/ipv64net/node64/internal/edge"
@@ -26,8 +27,19 @@ import (
 )
 
 func TestPanelIsolation(t *testing.T) {
+	t.Run("host", func(t *testing.T) { testPanelIsolation(t, false) })
+	t.Run("direct", func(t *testing.T) { testPanelIsolation(t, true) })
+}
+func testPanelIsolation(t *testing.T, direct bool) {
 	ctx := context.Background()
-	a := newTestAppDeps(t, func(d *Deps) { d.PanelHost = "panel.example"; d.Box, _ = secrets.New(make([]byte, 32)) })
+	a := newTestAppDeps(t, func(d *Deps) {
+		if direct {
+			d.PanelDirect = true
+		} else {
+			d.PanelHost = "panel.example"
+		}
+		d.Box, _ = secrets.New(make([]byte, 32))
+	})
 	gateway, err := a.s.PanelHandler()
 	if err != nil {
 		t.Fatal(err)
@@ -129,6 +141,23 @@ func TestPanelIsolation(t *testing.T) {
 		cookie *http.Cookie
 	}
 	var tabs []tab
+	var central *http.Cookie
+	addr, _ := url.Parse(a.srv.URL)
+	for _, c := range a.client.Jar.Cookies(addr) {
+		if c.Name == sessionCookie+"_h" {
+			central = &http.Cookie{Name: sessionCookie, Value: c.Value}
+		}
+	}
+	if central == nil {
+		t.Fatal("session")
+	}
+	addGrant := func(r *http.Request, tb tab) {
+		if direct {
+			r.AddCookie(central)
+		} else {
+			r.AddCookie(tb.cookie)
+		}
+	}
 	for _, n := range nodes {
 		if n.State != "online" || n.Remote != n.Name {
 			t.Fatal(n.Name, n.State, n.Problem)
@@ -136,13 +165,24 @@ func TestPanelIsolation(t *testing.T) {
 		resp, page = a.get(t, "/open/"+n.ID)
 		ticket := envTicketRe2.FindStringSubmatch(page)
 		host := regexp.MustCompile(`https://([^/]+)/environment/enter`).FindStringSubmatch(page)
+		if direct {
+			host = regexp.MustCompile("https://([^/]+/_node/[a-f0-9-]+)/_start/environment/enter").FindStringSubmatch(page)
+		}
 		if len(host) != 2 || len(ticket) != 2 {
 			t.Fatal("open", resp.StatusCode)
 		}
 		enter := func() *httptest.ResponseRecorder {
-			r := httptest.NewRequest("POST", "https://"+host[1]+envEnterPath, strings.NewReader(url.Values{"ticket": {ticket[1]}}.Encode()))
+			path := envEnterPath
+			if direct {
+				path = "/_start" + path
+			}
+			r := httptest.NewRequest("POST", "https://"+host[1]+path, strings.NewReader(url.Values{"ticket": {ticket[1]}}.Encode()))
 			r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 			r.Header.Set("Origin", "https://panel.example")
+			if direct {
+				r.Header.Set("Origin", "https://"+addr.Host)
+				r.AddCookie(central)
+			}
 			w := httptest.NewRecorder()
 			gateway.ServeHTTP(w, r)
 			return w
@@ -164,16 +204,25 @@ func TestPanelIsolation(t *testing.T) {
 				grant = c
 			}
 		}
-		if grant == nil {
+		if grant == nil && !direct {
 			t.Fatal("grant")
 		}
 		tabs = append(tabs, tab{host[1], grant})
 	}
 	check := func(i, j int, method, path string) int {
 		r := httptest.NewRequest(method, "https://"+tabs[i].host+path, nil)
-		r.AddCookie(tabs[j].cookie)
+		if direct && i != j {
+			r.AddCookie(&http.Cookie{Name: sessionCookie, Value: "wrong"})
+		} else {
+			addGrant(r, tabs[j])
+		}
 		w := httptest.NewRecorder()
 		gateway.ServeHTTP(w, r)
+		if direct && path == "/login" && w.Code == 200 {
+			if !strings.Contains(w.Body.String(), "/_scope.js") || !strings.Contains(w.Body.String(), "/_node/") {
+				t.Fatal("direct routes")
+			}
+		}
 		if path == "/login" && w.Code == 200 && (!strings.Contains(w.Body.String(), "panel-switch") || !strings.Contains(w.Body.String(), nodes[i].Name)) {
 			t.Fatal("switch")
 		}
@@ -206,7 +255,7 @@ func TestPanelIsolation(t *testing.T) {
 	defer cancel()
 	go func() {
 		r := httptest.NewRequest("GET", "https://"+tabs[0].host+"/slow", nil).WithContext(slow)
-		r.AddCookie(tabs[0].cookie)
+		addGrant(r, tabs[0])
 		w := httptest.NewRecorder()
 		gateway.ServeHTTP(w, r)
 		done <- w.Body.Len()
@@ -232,12 +281,16 @@ func TestPanelIsolation(t *testing.T) {
 		}
 		addr, _ := url.Parse(b.app.srv.URL)
 		r := httptest.NewRequest(method, "https://"+tb.host+path, strings.NewReader(body))
-		r.AddCookie(tb.cookie)
-		r.Header.Set("Origin", "https://"+tb.host)
+		addGrant(r, tb)
+		origin, slug, _ := strings.Cut(tb.host, "/_node/")
+		r.Header.Set("Origin", "https://"+origin)
 		r.Header.Set("Content-Type", "application/json")
 		for _, c := range b.app.client.Jar.Cookies(addr) {
 			if c.Name == sessionCookie+"_h" {
 				c.Name = sessionCookie
+				if direct {
+					c.Name = remoteCookiePrefix(slug) + c.Name
+				}
 				r.AddCookie(c)
 			}
 			if c.Name == csrfCookie+"_h" {
@@ -278,5 +331,27 @@ func TestPanelIsolation(t *testing.T) {
 		if b.tls.URL == n.URL && b.app.store.SettingOr(ctx, SettingNodeName, "") != n.Name {
 			t.Fatal("remote modified")
 		}
+	}
+}
+
+func TestPanelIPCertificate(t *testing.T) {
+	cfg := &config.Config{DataDir: t.TempDir()}
+	first, err := PanelCertificate(cfg, "192.168.0.64")
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := PanelCertificate(cfg, "192.168.0.64")
+	if err != nil || !first.Leaf.Equal(second.Leaf) || second.Leaf.VerifyHostname("192.168.0.64") != nil {
+		t.Fatal("IP certificate persistence", err)
+	}
+}
+func TestPanelCookieBoundary(t *testing.T) {
+	req := httptest.NewRequest("GET", "https://127.0.0.1:9999/", nil)
+	req.AddCookie(&http.Cookie{Name: sessionCookie, Value: "central"})
+	req.AddCookie(&http.Cookie{Name: remoteCookiePrefix("A") + sessionCookie, Value: "a"})
+	req.AddCookie(&http.Cookie{Name: remoteCookiePrefix("B") + sessionCookie, Value: "b"})
+	isolateCookies(req, "A")
+	if cs := req.Cookies(); len(cs) != 1 || cs[0].Name != sessionCookie || cs[0].Value != "a" {
+		t.Fatal("cookie boundary")
 	}
 }

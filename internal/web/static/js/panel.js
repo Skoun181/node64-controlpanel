@@ -15,7 +15,7 @@
     });
     document.addEventListener('click', e => {
         const a = e.target.closest('a');
-        if (!a || !dirty || (bar && !a.href.startsWith(bar.dataset.root + '/'))) return;
+        if (!a || !dirty || (bar && !a.closest('#panel-switch, [data-panel-link]'))) return;
         if (!confirm(bar ? bar.dataset.warning : edit.dataset.panelDirty)) e.preventDefault();
     });
     if (!bar) return;
@@ -48,6 +48,7 @@
     const tabs = document.querySelector('.nav-tabs a[href="/settings"]')?.closest('ul');
     if (tabs) {
         const item = bar.querySelector('li:last-child').cloneNode(true);
+        item.dataset.panelLink = '1';
         item.className = 'nav-item';
         item.querySelector('a').className = 'nav-link';
         tabs.append(item);

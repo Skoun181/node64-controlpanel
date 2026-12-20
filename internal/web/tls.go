@@ -37,6 +37,33 @@ func loadOrCreateCertificate(cfg *config.Config, log *slog.Logger) (tls.Certific
 }
 
 func createSelfSigned(certFile, keyFile string) error {
+	return createCertificate(certFile, keyFile, nil)
+}
+
+// PanelCertificate behaelt das Zertifikat fuer dieselbe IP ueber Neustarts.
+func PanelCertificate(cfg *config.Config, address string) (tls.Certificate, error) {
+	if cfg.TLSCertFile != "" {
+		return tls.LoadX509KeyPair(cfg.TLSCertFile, cfg.TLSKeyFile)
+	}
+	ip := net.ParseIP(address)
+	if ip == nil {
+		return tls.Certificate{}, errors.New("invalid PANEL_IP")
+	}
+	base := filepath.Join(cfg.TLSDir(), "panel-"+ip.String())
+	cert, key := base+".crt", base+".key"
+	if _, err := os.Stat(cert); errors.Is(err, os.ErrNotExist) {
+		if err := createCertificate(cert, key, ip); err != nil {
+			return tls.Certificate{}, err
+		}
+	}
+	pair, err := tls.LoadX509KeyPair(cert, key)
+	if err == nil {
+		err = pair.Leaf.VerifyHostname(address)
+	}
+	return pair, err
+}
+
+func createCertificate(certFile, keyFile string, ip net.IP) error {
 	if err := os.MkdirAll(filepath.Dir(certFile), 0o700); err != nil {
 		return err
 	}
@@ -59,7 +86,10 @@ func createSelfSigned(certFile, keyFile string) error {
 		DNSNames:     []string{"localhost"},
 		IPAddresses:  []net.IP{net.IPv4(127, 0, 0, 1), net.IPv6loopback},
 	}
-	if host != "" {
+	if ip != nil {
+		tmpl.IPAddresses = append(tmpl.IPAddresses, ip)
+		tmpl.Subject.CommonName = ip.String()
+	} else if host != "" {
 		tmpl.DNSNames = append(tmpl.DNSNames, host)
 	}
 	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)

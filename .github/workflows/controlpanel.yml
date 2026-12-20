@@ -23,6 +23,7 @@ jobs:
       - run: docker compose --env-file .env.example config -q
       - run: go test ./...
       - run: node --check internal/web/static/js/panel.js
+      - run: node --check internal/web/static/js/panel-scope.js
       - uses: docker/setup-buildx-action@v3
         if: github.ref_type != 'tag'
       - uses: docker/build-push-action@v6

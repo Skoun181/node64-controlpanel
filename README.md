@@ -1,4 +1,8 @@
-# Node64 Control Panel
+# Node64 Control Panel 1.1.0
+
+Direktstart auf LAB-CT01 mit [compose.yaml](compose.yaml) über https://192.168.0.64:9999/ ohne Proxy, Domain oder DNS-Eintrag. Der erste Start erzeugt ein selbstsigniertes IP-Zertifikat.
+
+Direct HTTPS by IP. No domain, DNS or reverse proxy required. Set PANEL_BIND to your own LAN IP on a different host. The generated self-signed certificate requires local trust.
 
 [Installation, Sicherheit und Kompatibilität / Setup, security and compatibility](docs/CONTROLPanel.md)
 
